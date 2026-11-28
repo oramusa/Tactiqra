@@ -162,3 +162,16 @@ button:disabled{cursor:not-allowed;opacity:.55}
 @media(prefers-reduced-motion:reduce){
  button,.team{transition:none!important}
 }
+
+/* Keep the actual drawing surface visible, not the expanded settings. */
+.tactical-sticky-workspace{position:sticky;top:0;z-index:12;max-width:850px;background:#131b1d;padding:6px;border:1px solid #34464a;border-radius:8px;box-sizing:border-box}
+.tactical-step-quick{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;margin-bottom:5px;font-size:13px}
+.tactical-step-quick button{padding:5px 9px;white-space:nowrap}
+.tactical-step-quick small{margin-left:auto;white-space:nowrap}
+.tactical-sticky-pitch{height:auto;max-height:48vh;max-height:48dvh;aspect-ratio:3/2}
+.tactical-quick-tools{flex-wrap:nowrap!important;overflow-x:auto;overscroll-behavior-x:contain;padding:5px 0;scrollbar-width:thin}
+.tactical-quick-tools button{flex:0 0 auto;white-space:nowrap}
+.tactical-scroll-settings{max-width:850px;margin:8px 0}
+.tactical-scroll-settings details{padding:8px;border:1px solid #34464a;border-radius:8px}
+@media(max-width:700px){.tactical-sticky-workspace{padding:4px}.tactical-quick-tools button{padding:6px 10px!important;min-height:36px!important;font-size:13px}.tactical-step-quick{font-size:12px}.tactical-sticky-pitch{max-height:40vh;max-height:40dvh;width:auto!important;max-width:100%!important;margin:auto}}
+@media print{.tactical-sticky-workspace{position:static}}

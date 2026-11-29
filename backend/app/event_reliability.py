@@ -41,3 +41,35 @@ def event_reliability(events, team_id, opponent_id):
             "limitations": ["Coverage is not source accuracy or match completeness.",
                             "Event data does not establish off-ball positions.",
                             "Missing fields are not zero-valued observations."]}
+
+
+def window_reliability(matches, requested):
+    """Aggregate observed field counts, never impute unavailable matches."""
+    if type(requested) is not int or requested < 1:
+        raise ValueError("Invalid requested match count")
+    ids = [m["match_id"] for m in matches]
+    if len(set(ids)) != len(ids) or len(ids) > requested:
+        raise ValueError("Invalid match window")
+    usable = [m for m in matches if m.get("status") == "provisional"
+              and m.get("data_reliability", {}).get("version") == 1]
+    sides = {}
+    for side in ("own", "opponent"):
+        rows = [m["data_reliability"]["sides"][side] for m in usable]
+        metrics = {}
+        for key in ("event_location", "pass_payload", "pass_geometry",
+                    "completed_pass_recipient", "shot_location", "shot_xg",
+                    "shot_possession"):
+            known = sum(r[key]["known"] for r in rows)
+            total = sum(r[key]["total"] for r in rows)
+            metrics[key] = {"known": known, "total": total,
+                            "missing": total - known,
+                            "ratio": known / total if total else None}
+        sides[side] = {"events": sum(r["events"] for r in rows), **metrics}
+    return {"version": 1, "requested_matches": requested,
+            "returned_matches": len(matches), "covered_matches": len(usable),
+            "unavailable_matches": sum(m.get("status") != "provisional" for m in matches),
+            "missing_reliability_matches": sum(m.get("status") == "provisional" and m not in usable for m in matches),
+            "unreturned_matches": requested - len(matches),
+            "match_coverage_ratio": len(usable) / requested,
+            "covered_match_ids": [m["match_id"] for m in usable],
+            "sides": sides}

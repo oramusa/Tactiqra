@@ -1,0 +1,18 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import ts from 'typescript';
+const source=fs.readFileSync(new URL('../src/coachValidation.ts',import.meta.url),'utf8');
+const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
+const {validateCoachPlan}=await import('data:text/javascript;base64,'+Buffer.from(js).toString('base64'));
+const phase=()=>({formation:'4-3-3',board:Array.from({length:11},()=>({x:30,y:40,name:'Player',task:''})),rivals:Array.from({length:11},()=>({x:90,y:40,name:'Rival',task:''})),showRivals:true,movements:[],zones:[],initialOwnerChoice:4});
+const plan=()=>({version:1,scenario:'test',opponent:'',objective:'',notes:'',phase:'In Possession',phases:Object.fromEntries(['In Possession','Out of Possession','Transition'].map(n=>[n,phase()])),tasks:[]});
+const check=(moves,valid=true)=>{const p=plan();p.phases[p.phase].movements=moves; if(valid)assert.deepEqual(validateCoachPlan(JSON.parse(JSON.stringify(p)),'test'),p);else assert.throws(()=>validateCoachPlan(p,'test'));};
+const pass={player:4,kind:'Pass',receiver:7,x:70,y:40,stage:1};
+test('legacy and empty plans',()=>check([]));
+test('staged pass chain and goal-line shot round trip',()=>check([pass,{player:7,kind:'Shoot',x:119,y:40,stage:2}]));
+test('generated opponent reaction round trip',()=>check([pass,{player:2,rival:true,kind:'Press',x:65,y:40,delay:.5,stage:1}]));
+test('reject invalid receiver',()=>check([{...pass,receiver:4}],false));
+test('reject out of pitch',()=>check([{...pass,x:121}],false));
+test('reject invalid step and delay',()=>{check([{...pass,stage:0}],false);check([{...pass,delay:11}],false)});
+test('roles and attributes persist',()=>{const p=plan();p.phases[p.phase].board[4].role='Playmaker';p.phases[p.phase].board[4].attributes={Passing:75};assert.deepEqual(validateCoachPlan(JSON.parse(JSON.stringify(p)),'test'),p)});

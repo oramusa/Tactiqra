@@ -175,3 +175,12 @@ button:disabled{cursor:not-allowed;opacity:.55}
 .tactical-scroll-settings details{padding:8px;border:1px solid #34464a;border-radius:8px}
 @media(max-width:700px){.tactical-sticky-workspace{padding:4px}.tactical-quick-tools button{padding:6px 10px!important;min-height:36px!important;font-size:13px}.tactical-step-quick{font-size:12px}.tactical-sticky-pitch{max-height:40vh;max-height:40dvh;width:min(100%,60vh)!important;width:min(100%,60dvh)!important;max-width:100%!important;margin:auto}}
 @media print{.tactical-sticky-workspace{position:static}}
+
+.tactical-sticky-workspace.tactical-focus-pitch{position:fixed;inset:0;z-index:1000;max-width:none;border:0;border-radius:0;display:flex;flex-direction:column;justify-content:center;padding: max(8px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));overflow:auto}
+.tactical-focus-pitch .tactical-sticky-pitch{width:min(100%,105vh,850px)!important;width:min(100%,105dvh,850px)!important;max-height:70vh;max-height:70dvh;margin:8px auto}
+.tactical-focus-pitch .tactical-step-quick,.tactical-focus-pitch .tactical-quick-tools{flex-shrink:0}
+.tactical-quick-tools button,.tactical-step-quick button{min-height:44px!important}
+.tactical-step-quick{flex-wrap:wrap}
+.tactical-quick-tools{min-width:0;max-width:100%;-webkit-overflow-scrolling:touch}
+@media(max-width:700px){.tactical-step-quick{gap:4px}.tactical-step-quick button{padding:4px 7px}.tactical-sticky-workspace:not(.tactical-focus-pitch){top:0}.tactical-scroll-settings summary{min-height:44px;align-content:center;cursor:pointer}}
+@media print{.tactical-sticky-workspace.tactical-focus-pitch{position:static;display:block;overflow:visible}}

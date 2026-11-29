@@ -5,6 +5,7 @@ from functools import lru_cache
 from urllib.request import urlopen
 from fastapi import APIRouter, HTTPException, Query
 from math import isfinite
+from .event_reliability import event_reliability
 
 router = APIRouter(prefix='/api/v1/opponentiq', tags=['historical-multi-match'])
 BASE = 'https://raw.githubusercontent.com/statsbomb/open-data/master/data/'
@@ -551,6 +552,7 @@ def historical_multi_match(limit: int = Query(3, ge=1, le=5), team_id: int = Que
             row['set_piece_intelligence'] = set_piece_intelligence(events,team_id,opp)
             row['player_intelligence'] = player_intelligence(events,team_id,opp)
             row['spatial_network'] = spatial_network(events,team_id,opp)
+            row['data_reliability'] = event_reliability(events,team_id,opp)
             row['status'] = 'provisional'
         except (OSError, ValueError, TypeError, AttributeError, KeyError) as exc:
             row = {k:v for k,v in row.items() if k in ('match_id','date','home','away','source')}

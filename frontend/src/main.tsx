@@ -87,7 +87,7 @@ function TacticalBoard({initialOwnerChoice=-1,onInitialOwner,formation,players,o
      if((m.rival?rivalOwner:owner)!==m.player)continue;
      if(m.kind==='Shoot'){owner=null;rivalOwner=null;loose={x:119,y:m.y};continue;}
      if(m.kind==='Pass'){
-       const receiver=m.receiver!==undefined&&roster[m.receiver]&&m.receiver!==m.player?m.receiver:roster.map((q,i)=>({i,d:Math.hypot(q.x-m.x,q.y-m.y)})).filter(q=>q.i!==m.player&&q.d<=5).sort((a,b)=>a.d-b.d)[0]?.i??null;
+       const receiver: number | null = m.receiver!==undefined&&roster[m.receiver]&&m.receiver!==m.player?m.receiver:roster.map((q,i)=>({i,d:Math.hypot(q.x-m.x,q.y-m.y)})).filter(q=>q.i!==m.player&&q.d<=5).sort((a,b)=>a.d-b.d)[0]?.i??null;
        if(m.rival){rivalOwner=receiver;owner=null;}else{owner=receiver;rivalOwner=null;}
        loose=receiver===null?{x:m.x,y:m.y}:null;
      }

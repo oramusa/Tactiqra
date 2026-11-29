@@ -164,7 +164,7 @@ button:disabled{cursor:not-allowed;opacity:.55}
 }
 
 /* Keep the actual drawing surface visible, not the expanded settings. */
-.tactical-sticky-workspace{position:sticky;top:0;z-index:12;max-width:850px;background:#131b1d;padding:6px;border:1px solid #34464a;border-radius:8px;box-sizing:border-box}
+.tactical-sticky-workspace{position:relative;z-index:auto;max-width:850px;background:#131b1d;padding:6px;border:1px solid #34464a;border-radius:8px;box-sizing:border-box}
 .tactical-step-quick{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;margin-bottom:5px;font-size:13px}
 .tactical-step-quick button{padding:5px 9px;white-space:nowrap}
 .tactical-step-quick small{margin-left:auto;white-space:nowrap}
@@ -182,5 +182,8 @@ button:disabled{cursor:not-allowed;opacity:.55}
 .tactical-quick-tools button,.tactical-step-quick button{min-height:44px!important}
 .tactical-step-quick{flex-wrap:wrap}
 .tactical-quick-tools{min-width:0;max-width:100%;-webkit-overflow-scrolling:touch}
-@media(max-width:700px){.tactical-step-quick{gap:4px}.tactical-step-quick button{padding:4px 7px}.tactical-sticky-workspace:not(.tactical-focus-pitch){top:0}.tactical-scroll-settings summary{min-height:44px;align-content:center;cursor:pointer}}
+@media(max-width:700px){.tactical-step-quick{gap:4px}.tactical-step-quick button{padding:4px 7px}.tactical-sticky-workspace:not(.tactical-focus-pitch){position:relative;top:auto;z-index:auto}.tactical-scroll-settings summary{min-height:44px;align-content:center;cursor:pointer}}
 @media print{.tactical-sticky-workspace.tactical-focus-pitch{position:static;display:block;overflow:visible}}
+
+/* Normal board must remain in document flow; only explicit Focus is an overlay. */
+[data-tactical-board-root] [data-tactical-engine]{scroll-margin-top:24px;min-width:0;overflow-wrap:anywhere}

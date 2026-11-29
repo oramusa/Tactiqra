@@ -5,7 +5,7 @@ from functools import lru_cache
 from urllib.request import urlopen
 from fastapi import APIRouter, HTTPException, Query
 from math import isfinite
-from .event_reliability import event_reliability
+from .event_reliability import event_reliability, window_reliability
 
 router = APIRouter(prefix='/api/v1/opponentiq', tags=['historical-multi-match'])
 BASE = 'https://raw.githubusercontent.com/statsbomb/open-data/master/data/'
@@ -523,7 +523,7 @@ def historical_multi_match(limit: int = Query(3, ge=1, le=5), team_id: int = Que
     except (OSError, ValueError, TypeError, AttributeError) as exc:
         raise HTTPException(503, 'Historical match catalog unavailable') from exc
     if not eligible:
-        return {'status':'insufficient_data','team_id':team_id,'requested_matches':limit,'analyzed_matches':0,'coverage_ratio':0,'matches':[], 'limitations':['No available historical catalog matches for this team.']}
+        return {'status':'insufficient_data','team_id':team_id,'requested_matches':limit,'analyzed_matches':0,'coverage_ratio':0,'matches':[], 'window_reliability':window_reliability([],limit), 'limitations':['No available historical catalog matches for this team.']}
     results = []
     for m in eligible[:limit]:
         mid = m['match_id']
@@ -564,6 +564,7 @@ def historical_multi_match(limit: int = Query(3, ge=1, le=5), team_id: int = Que
             'team_id':team_id,'competition_id':11,'season_id':90,
             'requested_matches':limit,'analyzed_matches':len(valid),
             'coverage_ratio':len(valid)/limit,'matches':results,
+            'window_reliability':window_reliability(results,limit),
             'limitations':['Historical available matches only; not current form.',
             'Shot goals may exclude own goals. xG sums cover only shots with source xG.',
             'Box locations use raw StatsBomb shot coordinates; direction not independently verified.',

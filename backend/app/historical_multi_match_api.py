@@ -5,6 +5,7 @@ from functools import lru_cache
 from urllib.request import urlopen
 from fastapi import APIRouter, HTTPException, Query
 from math import isfinite
+from .evidence_validation import validate_evidence
 from .event_reliability import event_reliability, window_reliability
 
 router = APIRouter(prefix='/api/v1/opponentiq', tags=['historical-multi-match'])
@@ -553,6 +554,9 @@ def historical_multi_match(limit: int = Query(3, ge=1, le=5), team_id: int = Que
             row['player_intelligence'] = player_intelligence(events,team_id,opp)
             row['spatial_network'] = spatial_network(events,team_id,opp)
             row['data_reliability'] = event_reliability(events,team_id,opp)
+            row['evidence_validation'] = validate_evidence(events,row)
+            if row['evidence_validation']['invalid_references']:
+                raise ValueError('Unresolved tactical evidence')
             row['status'] = 'provisional'
         except (OSError, ValueError, TypeError, AttributeError, KeyError) as exc:
             row = {k:v for k,v in row.items() if k in ('match_id','date','home','away','source')}

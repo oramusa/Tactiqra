@@ -324,13 +324,14 @@ function TacticalPlayback({initialOwnerChoice=-1,onInitialOwner,players,movement
  const schedule=(track:Movement[])=>{let end=0;return track.map(m=>{const start=end+(m.delay??0);end=start+movementDuration(m,(m.rival?rivals:players)[m.player]);return {m,start,end}})};
  const rivalTracks=rivals.map((_,i)=>movements.filter(m=>m.rival&&m.player===i));
  // One ball: preserve authored pass/shot order while independent player runs overlap.
+ const stageStarts=new Map<number,number>();
  const timelines=mode==='sequential'?[schedule(movements.filter(m=>!m.rival||rivals.length>0))]:(()=>{
    const result:{m:Movement;start:number;end:number}[][]=Array.from({length:tracks.length+rivalTracks.length},()=>[]);
    const ends=result.map(()=>0);let ballEnd=0;
    let stageStart=0,currentStage=0,minimumStageEnd=0;
    const ordered=mode==='staged'?[...movements].sort((a,b)=>(a.stage??1)-(b.stage??1)):movements;
    for(const m of ordered){
-     if(mode==='staged'&&(m.stage??1)!==currentStage){stageStart=Math.max(ballEnd,minimumStageEnd,...ends);currentStage=m.stage??1;minimumStageEnd=stageStart+Math.max(0,...movements.filter(v=>(v.stage??1)===currentStage).map(v=>v.stageDuration??0));}
+     if(mode==='staged'&&(m.stage??1)!==currentStage){stageStart=Math.max(ballEnd,minimumStageEnd,...ends);currentStage=m.stage??1;stageStarts.set(currentStage,stageStart);minimumStageEnd=stageStart+Math.max(0,...movements.filter(v=>(v.stage??1)===currentStage).map(v=>v.stageDuration??0));}
      const index=m.rival?players.length+m.player:m.player;
      if(!result[index]||(m.rival&&m.player>=rivals.length)||(!m.rival&&m.player>=players.length))continue;
      const ballAction=['Pass','Shoot','Carry','Dribble','Shield','Recover'].includes(m.kind);
@@ -342,14 +343,14 @@ function TacticalPlayback({initialOwnerChoice=-1,onInitialOwner,players,movement
    return result;
  })();
  const scheduledEntries=timelines.flat();
- const stageEnd=(stage:number)=>{const entries=scheduledEntries.filter(v=>(v.m.stage??1)===stage);const first=Math.min(...entries.map(v=>v.start-(v.m.delay??0)));return Math.max(...entries.map(v=>v.end),first+Math.max(0,...entries.map(v=>v.m.stageDuration??0)))};
+ const stageEnd=(stage:number)=>{const entries=scheduledEntries.filter(v=>(v.m.stage??1)===stage);const first=stageStarts.get(stage)??Math.min(...entries.map(v=>v.start-(v.m.delay??0)));return Math.max(...entries.map(v=>v.end),first+Math.max(0,...entries.map(v=>v.m.stageDuration??0)))};
  const duration=Math.max(0,...scheduledEntries.map(v=>v.end),...(mode==='staged'?Array.from(new Set(scheduledEntries.map(v=>v.m.stage??1))).map(stageEnd):[]));
  const boundaries=Array.from(new Set([0,...timelines.flatMap(track=>track.flatMap(v=>[v.start,v.end]))])).sort((a,b)=>a-b);
  useEffect(()=>{setPlaying(false);setTime(0)},[players,movements,mode,initialOwnerChoice]);
  const [stepChoice,setStepChoice]=useState(1);
  const [playLimit,setPlayLimit]=useState<number|null>(null);
  const [playRun,setPlayRun]=useState(0);
- const stageRanges=Array.from(new Set(timelines.flatMap(track=>track.map(v=>v.m.stage??1)))).sort((a,b)=>a-b).map(stage=>{const entries=timelines.flatMap(track=>track.filter(v=>(v.m.stage??1)===stage));return {stage,start:Math.min(...entries.map(v=>v.start)),end:mode==='staged'?stageEnd(stage):Math.max(...entries.map(v=>v.end))}});
+ const stageRanges=Array.from(new Set(timelines.flatMap(track=>track.map(v=>v.m.stage??1)))).sort((a,b)=>a-b).map(stage=>{const entries=timelines.flatMap(track=>track.filter(v=>(v.m.stage??1)===stage));return {stage,start:mode==='staged'?(stageStarts.get(stage)??0):Math.min(...entries.map(v=>v.start)),end:mode==='staged'?stageEnd(stage):Math.max(...entries.map(v=>v.end))}});
  const chosenStage=stageRanges.find(v=>v.stage===stepChoice)??stageRanges[0];
  const playRange=(start:number,end:number|null)=>{setTime(start);setPlayLimit(end);setPlayRun(v=>v+1);setPlaying(true)};
  useEffect(()=>{setPlayLimit(null)},[players,movements,mode,initialOwnerChoice]);

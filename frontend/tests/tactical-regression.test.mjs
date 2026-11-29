@@ -74,3 +74,37 @@ test('large scenario schedules 1000 actions without dropping valid entries',()=>
  assert.equal(result.timelines.flat().length,1000);
  assert.equal(result.duration,91);
 });
+
+function possessionFixture(actions,{t=20,opponents=[],defenseEnabled=true}={}){
+ const start=source.indexOf(' const findBlock=',source.indexOf('function TacticalPlayback'));
+ const end=source.indexOf(' const rivalPositions=positionAt(t,true);',start);
+ assert.ok(start>=0&&end>start);
+ const body=source.slice(start,end);
+ const prefix=`let owner=0,interceptor=null,loose=null,busyUntil=-1,activePass=false,skipped=0,shotResult='',goals=0,duelWins=0,duelLosses=0,recoveries=0,counterPasses=0,ball={x:10,y:40};const turnovers=[],possessionEvents=[],tackleEntries=[],duelEnabled=true;const positionAt=(at,rival=false)=>rival?rivals:players;const attribute=()=>50;`;
+ const js=ts.transpileModule(prefix+body+'return {owner,interceptor,loose,skipped,goals,recoveries,counterPasses,activePass,ball};',{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
+ const players=[{x:10,y:40},{x:40,y:40},{x:70,y:40}];
+ return new Function('passes','players','rivals','t','defenseEnabled',js)(actions,players,opponents,t,defenseEnabled);
+}
+const action=(m,start,end)=>({m,start,end});
+test('completed pass chain transfers possession twice',()=>{
+ const r=possessionFixture([action(pass(0,1,1),0,1),action(pass(1,2,2),1,2)]);
+ assert.equal(r.owner,2);assert.equal(r.skipped,0);
+});
+test('interception invalidates the next own-team pass',()=>{
+ const r=possessionFixture([action(pass(0,1,1),0,1),action(pass(1,2,2),1,2)],{opponents:[{x:25,y:40}]});
+ assert.equal(r.owner,null);assert.equal(r.interceptor,0);assert.equal(r.skipped,1);
+});
+test('unreceived free pass leaves a loose ball',()=>{
+ const r=possessionFixture([action({kind:'Pass',player:0,x:55,y:10},0,1)]);
+ assert.equal(r.owner,null);assert.deepEqual(r.loose,{x:55,y:10});
+});
+test('loose ball can be recovered by a nearby player',()=>{
+ const r=possessionFixture([action({kind:'Pass',player:0,x:40,y:46},0,1),action({kind:'Recover',player:1,x:40,y:40},1,2)]);
+ assert.equal(r.owner,null);assert.equal(r.recoveries,0);
+ const q=possessionFixture([action({kind:'Pass',player:0,x:10,y:43},0,1),action({kind:'Recover',player:0,x:10,y:40},1,2)]);
+ assert.equal(q.owner,0);assert.equal(q.recoveries,1);
+});
+test('unblocked shot inside goal mouth records a goal',()=>{
+ const r=possessionFixture([action({kind:'Shoot',player:0,x:119,y:40},0,1)]);
+ assert.equal(r.goals,1);assert.equal(r.owner,null);
+});

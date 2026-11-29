@@ -86,9 +86,28 @@ function TacticalRecommendations({matches,teamName,onCoachEvidence}:{matches:Mat
  const findings=rules.map(rule=>{const eligible=matches.filter(rule.eligible),hits=eligible.filter(m=>rule.ids(m).length>0);return {...rule,eligible,hits}}).filter(r=>r.hits.length>=2);
  return <section><PlayingStyle matches={matches}/><AttackingPatterns matches={matches}/><DefensiveWeakness matches={matches}/><TransitionIntelligence matches={matches}/><SetPieceIntelligence matches={matches}/><PlayerIntelligence matches={matches}/><SpatialNetwork matches={matches}/><h3>Tactical Recommendations</h3><p>{teamName} tarihsel pilotu için kaynak bağlantılı inceleme ve antrenman adayları. Güncel rakip seçimine bağlı değildir.</p>{!findings.length&&<p>İki maçlık tekrar eşiğini karşılayan öneri yok; bu, taktik sorun olmadığı anlamına gelmez.</p>}{findings.map(f=><details key={f.title}><summary>{f.title} · {f.hits.length}/{f.eligible.length} değerlendirilebilir maç</summary><p>{f.action}</p>{onCoachEvidence&&<button type="button" onClick={()=>onCoachEvidence({version:1,module:'OpponentIQ',provider:'StatsBomb',scope:'Historical '+teamName+' pilot (2020/21; not current opponent)',title:f.title,observation:'Recurring source-tag pattern',recommendation:f.action,coverage:{matched:f.hits.length,eligible:f.eligible.length,analyzed:matches.length},matches:f.hits.map(m=>({matchId:m.match_id,source:m.source,eventIds:Array.from(new Set(f.ids(m)))})),limitations:['Conditional video review; not causal evidence']} satisfies TacticalEvidence)}>CoachIQ’ya gönder</button>}<p>Kapsam: {f.eligible.length}/{matches.length} analiz edilen maç.</p>{f.hits.map(m=><div key={m.match_id}><p>{m.date} · {m.home} – {m.away} · {new Set(f.ids(m)).size} şut</p><p>{Array.from(new Set(f.ids(m))).join(', ')}</p><a href={m.source} target="_blank" rel="noreferrer">Kaynak olay dosyası</a></div>)}</details>)}<p className="data-note">Öneriler koşullu inceleme görevleridir. İki maç eşiği, nedensellik veya rakibe karşı taktik üstünlük kanıtı değildir.</p></section>
 }
-function ScoutingReport({matches,requested,teamName}:{matches:Match[];requested:number;teamName:string}){
+function ScoutingReport({matches,requested,teamName,data}:{matches:Match[];requested:number;teamName:string;data:Result}){
  const lines=['TACTIQRA | SCOUTING REPORT',teamName+' · LaLiga 2020/21 · StatsBomb Open Data','Historical pilot — not the currently selected opponent','Coverage: '+matches.length+'/'+requested+' matches',''];
  for(const m of matches){lines.push(m.date+' | '+m.home+' – '+m.away,'Source: '+m.source);for(const side of ['own','opponent'] as const){const a=m[side]!;lines.push(side+': shots '+a.shots+', shot goals '+a.goals_from_shots+', xG '+(a.xg_count===a.shots&&a.xg_sum!==null?a.xg_sum.toFixed(2):'unavailable'));}}
+ lines.push('','DATA RELIABILITY AND SOURCE COVERAGE');
+ const w=data.window_reliability;
+ if(!w)lines.push('Field coverage unavailable in this API response.');
+ else{
+ lines.push('Covered matches: '+w.covered_matches+'/'+w.requested_matches,'Unavailable: '+w.unavailable_matches+'; unreturned: '+w.unreturned_matches+'; missing reliability: '+w.missing_reliability_matches,'Covered match IDs: '+w.covered_match_ids.join(', '));
+ for(const side of ['own','opponent'] as const){
+ const fields=w.sides[side];
+ lines.push(side.toUpperCase()+' | observed events '+fields.events);
+ for(const key of ['event_location','pass_payload','pass_geometry','completed_pass_recipient','shot_location','shot_xg','shot_possession'] as const){
+ const m=fields[key];lines.push(key+': '+m.known+'/'+m.total+'; missing '+m.missing+'; coverage '+(m.ratio===null?'unavailable':(100*m.ratio).toFixed(1)+'%'));
+ }}
+ }
+ lines.push('','MATCH EVIDENCE AUDIT');
+ for(const m of data.matches){
+ lines.push('Match '+m.match_id+' | '+m.status+' | '+m.source);
+ if(!m.evidence_validation){lines.push('Evidence audit unavailable');continue;}
+ for(const [name,v] of Object.entries(m.evidence_validation.modules))lines.push(name+': '+v.resolved+'/'+v.references+' resolved; invalid '+v.invalid+'; '+v.status);
+ }
+ lines.push('Coverage measures observed fields, not source accuracy, completeness or tactical confidence. Resolved references establish existence only, not causation. Missing matches are not zero observations.');
  const rules=[
  {name:'Defensive loss-to-shot',side:'opponent',eligible:(m:Match)=>!!m.loss_to_shot?.opponent.covered,ids:(m:Match)=>m.loss_to_shot?.opponent.candidates.map(c=>c.shot_event_id)??[],action:'Review defensive transition and support spacing.'},
  {name:'Opponent rapid recovery-to-shot',side:'opponent',eligible:(m:Match)=>!!m.recovery_to_shot?.opponent.covered,ids:(m:Match)=>m.recovery_to_shot?.opponent.candidates.map(c=>c.shot_event_id)??[],action:'Review rest defense and immediate pressure.'},
@@ -243,7 +262,7 @@ export default function HistoricalMultiMatch({onCoachEvidence}:{onCoachEvidence?
  ]).map(rule=>{const eligible=valid.filter(rule.eligible),hits=eligible.filter(m=>rule.ids(m).length>0);return <details key={rule.label}><summary>{rule.label} · {eligible.length?hits.length+'/'+eligible.length:'—'} maç · {hits.length>=2?'Tekrarlanan inceleme adayı':eligible.length<2?'Yetersiz kapsam':'Tekrar eşiğine ulaşmadı'}</summary><p>Değerlendirilebilir maç: {eligible.length}/{n}. Eşleşen olay: {eligible.length?hits.reduce((a,m)=>a+new Set(rule.ids(m)).size,0):'—'}</p>{hits.map(m=><div key={m.match_id}><p>{m.date} · {m.home} – {m.away}</p><p>{Array.from(new Set(rule.ids(m))).join(', ')}</p><a href={m.source} target="_blank" rel="noreferrer">Kaynak olay dosyası</a></div>)}</details>})}
  <p className="data-note">İki maç eşiği betimsel tarama kuralıdır. Koridor girişleri ham koordinatlara dayanır. Fırsat sayısı, rakip gücü ve lig ortalaması kontrol edilmedi. Örtüşen kategoriler toplanmaz.</p>
  <TacticalRecommendations teamName={teamName} matches={valid} onCoachEvidence={onCoachEvidence}/>
- <ScoutingReport teamName={teamName} matches={valid} requested={data.requested_matches??limit}/>
+ <ScoutingReport teamName={teamName} matches={valid} requested={data.requested_matches??limit} data={data}/>
  <h3>Maç bazında xG karşılaştırması</h3>
  {comparable.map(m=>{const a=m.own!.xg_sum!,b=m.opponent!.xg_sum!,max=chartMax;return <div key={m.match_id} style={{marginBottom:14}}><strong>{m.date} · {m.home} – {m.away}</strong>{[[teamName,a,'#60a5fa'],['Rakip',b,'#f59e0b']].map(([label,value,color])=><div key={String(label)} style={{display:'flex',alignItems:'center',gap:10,marginTop:5}}><span style={{width:85}}>{label}</span><div style={{flex:1,background:'rgba(128,128,128,.15)',height:10,borderRadius:5}}><div style={{width:(Number(value)/max*100)+'%',background:String(color),height:10,borderRadius:5}}/></div><span>{Number(value).toFixed(2)}</span></div>)}</div>})}
  <p className="data-note">Tüm maçlar aynı xG ölçeğinde gösterilir. xG kapsamı eksik maçlar grafiğe alınmaz.</p>

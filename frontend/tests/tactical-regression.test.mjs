@@ -248,3 +248,11 @@ const pressure=loadModuleFunction('HistoricalMultiMatch.tsx','pressureProfile');
 test('pressure coverage rejects located counts above total',()=>assert.equal(pressure({pressures:1},{cells:[{kind:'Pressure',x:0,y:0,count:2}]}),null));
 const passing=loadModuleFunction('HistoricalMultiMatch.tsx','passingProfile');
 test('passing profile excludes unmapped players and self links',()=>{const p=passing({nodes:[{id:1},{id:2}],links:[{from:1,to:2,count:3},{from:1,to:1,count:9},{from:1,to:3,count:9}]});assert.equal(p.total,3);assert.equal(p.ranked.length,1)});
+
+const validWindow=loadModuleFunction('MatchWindowComparison.tsx','validWindowResponse');
+const windowFixture=()=>({own:{teamId:1,requestedCount:13,selectedCount:1,matches:[{id:10,utcDate:'2026-11-01',homeTeam:{id:1},awayTeam:{id:3}}]},opponent:{teamId:2,requestedCount:47,selectedCount:0,matches:[]}});
+test('match windows accept incomplete but consistent coverage',()=>assert.equal(validWindow(windowFixture(),1,2,13,47),true));
+test('match windows reject swapped team identity',()=>{const d=windowFixture();d.own.teamId=2;assert.equal(validWindow(d,1,2,13,47),false)});
+test('match windows reject duplicate match records',()=>{const d=windowFixture();d.own.matches.push(d.own.matches[0]);d.own.selectedCount=2;assert.equal(validWindow(d,1,2,13,47),false)});
+test('match windows reject unrelated fixture',()=>{const d=windowFixture();d.own.matches[0].homeTeam.id=4;assert.equal(validWindow(d,1,2,13,47),false)});
+test('match windows reject stale requested count',()=>assert.equal(validWindow(windowFixture(),1,2,12,47),false));

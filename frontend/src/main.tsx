@@ -544,7 +544,7 @@ function TacticalPlayback({initialOwnerChoice=-1,onInitialOwner,players,movement
    const outlet=outlets[0];
    if(outlet){
      counterPlan.push({label:'Forward outlet',detail:'#'+(owner+1)+' → #'+(outlet.i+1)+' · clearance '+outlet.clearance.toFixed(1)});
-     const reserved=[p,outlet.q];
+     const reserved:{x:number;y:number}[]=[p,outlet.q];
      const runners=positions.map((q,i)=>({q,i,d:Math.hypot(q.x-outlet.q.x,q.y-outlet.q.y)})).filter(v=>v.i!==0&&v.i!==owner&&v.i!==outlet.i&&v.d<=35).sort((a,b)=>a.d-b.d);
      let count=0;for(const v of runners){if(count>=2)break;const x=Math.min(116,v.q.x+12),y=Math.max(4,Math.min(76,v.q.y+(v.q.y<40?-5:5)));if(x-v.q.x<3||reserved.some(q=>Math.hypot(q.x-x,q.y-y)<5)||rivalPositions.some(q=>Math.hypot(q.x-x,q.y-y)<4)||positions.some((q,i)=>i!==v.i&&Math.hypot(q.x-x,q.y-y)<4))continue;reserved.push({x,y});count++;counterPlan.push({label:'Support run',detail:'#'+(v.i+1)+' → '+x.toFixed(0)+', '+y.toFixed(0)});}
    }else counterPlan.push({label:'Secure possession',detail:'No clear forward outlet; delay the counter'});

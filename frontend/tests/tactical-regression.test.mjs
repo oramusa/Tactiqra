@@ -75,15 +75,15 @@ test('large scenario schedules 1000 actions without dropping valid entries',()=>
  assert.equal(result.duration,91);
 });
 
-function possessionFixture(actions,{t=20,opponents=[],defenseEnabled=true, tackles=[],duel=true}={}){
+function possessionFixture(actions,{t=20,opponents=[],defenseEnabled=true, tackles=[],duel=true,positions=null}={}){
  const start=source.indexOf(' const findBlock=',source.indexOf('function TacticalPlayback'));
  const end=source.indexOf(' const rivalPositions=positionAt(t,true);',start);
  assert.ok(start>=0&&end>start);
  const body=source.slice(start,end);
- const prefix=`let owner=0,interceptor=null,loose=null,busyUntil=-1,activePass=false,skipped=0,shotResult='',goals=0,duelWins=0,duelLosses=0,recoveries=0,counterPasses=0,ball={x:10,y:40};const turnovers=[],possessionEvents=[],tackleEntries=tackles,duelEnabled=duel;const positionAt=(at,rival=false)=>rival?rivals:players;const attribute=()=>50;`;
+ const prefix=`let owner=0,interceptor=null,loose=null,busyUntil=-1,activePass=false,skipped=0,shotResult='',goals=0,duelWins=0,duelLosses=0,recoveries=0,counterPasses=0,ball={x:10,y:40};const turnovers=[],possessionEvents=[],tackleEntries=tackles,duelEnabled=duel;const positionAt=(at,rival=false)=>positions?positions(at,rival,rival?rivals:players):(rival?rivals:players);const attribute=()=>50;`;
  const js=ts.transpileModule(prefix+body+'return {owner,interceptor,loose,skipped,goals,recoveries,counterPasses,activePass,ball,duelWins,duelLosses};',{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
  const players=[{x:10,y:40},{x:40,y:40},{x:70,y:40}];
- return new Function('passes','players','rivals','t','defenseEnabled','tackles','duel',js)(actions,players,opponents,t,defenseEnabled,tackles,duel);
+ return new Function('passes','players','rivals','t','defenseEnabled','tackles','duel','positions',js)(actions,players,opponents,t,defenseEnabled,tackles,duel,positions);
 }
 const action=(m,start,end)=>({m,start,end});
 test('completed pass chain transfers possession twice',()=>{
@@ -146,4 +146,25 @@ test('disabled duel or defense preserves possession under close pressure',()=>{
   const r=possessionFixture([control('Carry')],{...options,opponents:[{x:10,y:40}]});
   assert.equal(r.owner,0);assert.equal(r.duelLosses,0);
  }
+});
+
+test('moving receiver: pass targets arrival position and transfers ownership at completion',()=>{
+ const positions=(at,rival,roster)=>rival?roster:roster.map((p,i)=>i===1?{x:40+10*at,y:40}:p);
+ const actions=[action(pass(0,1,1,2),0,2)];
+ const mid=possessionFixture(actions,{t:1,positions});
+ assert.equal(mid.activePass,true);assert.deepEqual(mid.ball,{x:35,y:40});
+ const end=possessionFixture(actions,{t:2,positions});
+ assert.equal(end.owner,1);assert.equal(end.activePass,false);
+});
+test('dribble pass and shot chain completes without invalid ownership transitions',()=>{
+ const r=possessionFixture([control('Dribble'),action(pass(0,1,2),2,3),action({kind:'Shoot',player:1,x:119,y:40},4,5)]);
+ assert.equal(r.goals,1);assert.equal(r.owner,null);assert.equal(r.skipped,0);
+});
+test('all 22 players can move concurrently and a fifth chained move is preserved',()=>{
+ const moves=Array.from({length:22},(_,i)=>run(i%11,1,2,{rival:i>=11}));
+ for(let i=2;i<=5;i++)moves.push(run(0,i,2));
+ const r=scheduleFixture(moves);
+ assert.equal(r.timelines.flat().length,26);
+ assert.ok(r.timelines.every(track=>track[0].start===0));
+ assert.equal(r.timelines[0].length,5);assert.equal(r.timelines[0][4].start,8);
 });

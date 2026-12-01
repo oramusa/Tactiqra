@@ -81,7 +81,11 @@ function possessionFixture(actions,{t=20,opponents=[],defenseEnabled=true, tackl
  assert.ok(start>=0&&end>start);
  const body=source.slice(start,end);
  const prefix=`let owner=0,interceptor=null,loose=null,busyUntil=-1,activePass=false,skipped=0,shotResult='',goals=0,duelWins=0,duelLosses=0,recoveries=0,counterPasses=0,ball={x:10,y:40};const turnovers=[],possessionEvents=[],tackleEntries=tackles,duelEnabled=duel;const positionAt=(at,rival=false)=>positions?positions(at,rival,rival?rivals:players):(rival?rivals:players);const attribute=()=>50;`;
- const js=ts.transpileModule(prefix+body+'return {owner,interceptor,loose,skipped,goals,recoveries,counterPasses,activePass,ball,duelWins,duelLosses};',{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
+ const syncStart=source.indexOf(' if(interceptor!==null&&!activePass)ball=',end);
+ const syncEnd=source.indexOf('\\n',syncStart);
+ assert.ok(syncStart>=0&&syncEnd>syncStart);
+ const sync=source.slice(syncStart,syncEnd);
+ const js=ts.transpileModule(prefix+body+'const positions=positionAt(t),rivalPositions=positionAt(t,true);'+sync+'\\nreturn {owner,interceptor,loose,skipped,goals,recoveries,counterPasses,activePass,ball,duelWins,duelLosses};',{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
  const players=[{x:10,y:40},{x:40,y:40},{x:70,y:40}];
  return new Function('passes','players','rivals','t','defenseEnabled','tackles','duel','positions',js)(actions,players,opponents,t,defenseEnabled,tackles,duel,positions);
 }
@@ -190,4 +194,32 @@ test('rival counter pass animates from actual rival carrier to receiver',()=>{
  const opponents=[{x:12,y:40},{x:60,y:30}];
  const r=possessionFixture([control('Carry'),action({...pass(0,1,2,2),rival:true},2,4)],{opponents,t:3});
  assert.equal(r.activePass,true);assert.deepEqual(r.ball,{x:36,y:35});
+});
+
+test('ball follows moving own carrier throughout dribble and at final position',()=>{
+ const positions=(at,rival,roster)=>rival?roster:roster.map((p,i)=>i===0?{x:10+Math.min(at,2)*5,y:40}:p);
+ for(const t of [0,1,2,5]){
+  const r=possessionFixture([control('Dribble')],{t,positions});
+  assert.equal(r.owner,0);assert.deepEqual(r.ball,{x:12.4+Math.min(t,2)*5,y:42.4});
+ }
+});
+test('ball follows rival carrier after turnover and rival pass completion',()=>{
+ const opponents=[{x:12,y:40},{x:60,y:30}];
+ const positions=(at,rival,roster)=>rival?roster.map((p,i)=>i===1?{x:60+at,y:30}:p):roster;
+ const actions=[control('Carry'),action({...pass(0,1,2,2),rival:true},2,4)];
+ assert.deepEqual(possessionFixture(actions,{opponents,positions,t:1}).ball,{x:12,y:40});
+ const end=possessionFixture(actions,{opponents,positions,t:5});
+ assert.equal(end.interceptor,1);assert.deepEqual(end.ball,{x:65,y:30});
+});
+test('scrubbing backwards reconstructs initial possession without stale turnover',()=>{
+ const actions=[control('Carry'),action({...pass(0,1,2),rival:true},2,3)];
+ const opponents=[{x:12,y:40},{x:60,y:30}];
+ assert.equal(possessionFixture(actions,{opponents,t:4}).interceptor,1);
+ const reset=possessionFixture(actions,{opponents,t:0});
+ assert.equal(reset.owner,0);assert.equal(reset.interceptor,null);assert.equal(reset.duelLosses,0);
+ assert.deepEqual(reset.ball,{x:12.4,y:42.4});
+});
+test('unreceived pass remains at its destination after playback ends',()=>{
+ const actions=[action({kind:'Pass',player:0,x:55,y:10},0,1)];
+ for(const t of [1,5,20])assert.deepEqual(possessionFixture(actions,{t}).ball,{x:55,y:10});
 });

@@ -75,15 +75,15 @@ test('large scenario schedules 1000 actions without dropping valid entries',()=>
  assert.equal(result.duration,91);
 });
 
-function possessionFixture(actions,{t=20,opponents=[],defenseEnabled=true}={}){
+function possessionFixture(actions,{t=20,opponents=[],defenseEnabled=true, tackles=[],duel=true}={}){
  const start=source.indexOf(' const findBlock=',source.indexOf('function TacticalPlayback'));
  const end=source.indexOf(' const rivalPositions=positionAt(t,true);',start);
  assert.ok(start>=0&&end>start);
  const body=source.slice(start,end);
- const prefix=`let owner=0,interceptor=null,loose=null,busyUntil=-1,activePass=false,skipped=0,shotResult='',goals=0,duelWins=0,duelLosses=0,recoveries=0,counterPasses=0,ball={x:10,y:40};const turnovers=[],possessionEvents=[],tackleEntries=[],duelEnabled=true;const positionAt=(at,rival=false)=>rival?rivals:players;const attribute=()=>50;`;
- const js=ts.transpileModule(prefix+body+'return {owner,interceptor,loose,skipped,goals,recoveries,counterPasses,activePass,ball};',{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
+ const prefix=`let owner=0,interceptor=null,loose=null,busyUntil=-1,activePass=false,skipped=0,shotResult='',goals=0,duelWins=0,duelLosses=0,recoveries=0,counterPasses=0,ball={x:10,y:40};const turnovers=[],possessionEvents=[],tackleEntries=tackles,duelEnabled=duel;const positionAt=(at,rival=false)=>rival?rivals:players;const attribute=()=>50;`;
+ const js=ts.transpileModule(prefix+body+'return {owner,interceptor,loose,skipped,goals,recoveries,counterPasses,activePass,ball,duelWins,duelLosses};',{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
  const players=[{x:10,y:40},{x:40,y:40},{x:70,y:40}];
- return new Function('passes','players','rivals','t','defenseEnabled',js)(actions,players,opponents,t,defenseEnabled);
+ return new Function('passes','players','rivals','t','defenseEnabled','tackles','duel',js)(actions,players,opponents,t,defenseEnabled,tackles,duel);
 }
 const action=(m,start,end)=>({m,start,end});
 test('completed pass chain transfers possession twice',()=>{
@@ -107,4 +107,43 @@ test('loose ball can be recovered by a nearby player',()=>{
 test('unblocked shot inside goal mouth records a goal',()=>{
  const r=possessionFixture([action({kind:'Shoot',player:0,x:119,y:40},0,1)]);
  assert.equal(r.goals,1);assert.equal(r.owner,null);
+});
+
+const control=(kind,player=0)=>action({kind,player,x:20,y:40},0,2);
+for(const kind of ['Dribble','Carry','Shield']){
+ test(kind+' retains possession without opposition and permits subsequent pass',()=>{
+  const r=possessionFixture([control(kind),action(pass(0,1,2),2,3)]);
+  assert.equal(r.owner,1);assert.equal(r.skipped,0);
+ });
+ test(kind+' rejects action by non-owner',()=>{
+  const r=possessionFixture([control(kind,1)]);
+  assert.equal(r.owner,0);assert.equal(r.skipped,1);
+ });
+}
+test('challenged dribble outside loss radius records a duel win only after completion',()=>{
+ const options={opponents:[{x:13,y:40}]};
+ assert.equal(possessionFixture([control('Dribble')],{...options,t:1}).duelWins,0);
+ const r=possessionFixture([control('Dribble')],options);
+ assert.equal(r.owner,0);assert.equal(r.duelWins,1);
+});
+test('carry loses possession under close pressure and invalidates subsequent pass',()=>{
+ const r=possessionFixture([control('Carry'),action(pass(0,1,2),2,3)],{opponents:[{x:12,y:40}]});
+ assert.equal(r.owner,null);assert.equal(r.interceptor,0);assert.equal(r.duelLosses,1);assert.equal(r.skipped,1);
+});
+test('shield retains possession at distance where carry loses it',()=>{
+ const options={opponents:[{x:12,y:40}]};
+ assert.equal(possessionFixture([control('Shield')],options).owner,0);
+ assert.equal(possessionFixture([control('Carry')],options).owner,null);
+});
+test('active tackle increases loss radius; expired tackle does not',()=>{
+ const options={opponents:[{x:12.8,y:40}]};
+ assert.equal(possessionFixture([control('Dribble')],options).owner,0);
+ assert.equal(possessionFixture([control('Dribble')],{...options,tackles:[action({kind:'Tackle',player:0},0,2)]}).owner,null);
+ assert.equal(possessionFixture([control('Dribble')],{...options,tackles:[action({kind:'Tackle',player:0},-2,-1)]}).owner,0);
+});
+test('disabled duel or defense preserves possession under close pressure',()=>{
+ for(const options of [{duel:false},{defenseEnabled:false}]){
+  const r=possessionFixture([control('Carry')],{...options,opponents:[{x:10,y:40}]});
+  assert.equal(r.owner,0);assert.equal(r.duelLosses,0);
+ }
 });

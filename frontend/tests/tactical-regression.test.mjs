@@ -80,14 +80,14 @@ function possessionFixture(actions,{t=20,opponents=[],defenseEnabled=true, tackl
  const end=source.indexOf(' const rivalPositions=positionAt(t,true);',start);
  assert.ok(start>=0&&end>start);
  const body=source.slice(start,end);
- const prefix=`let owner=0,interceptor=null,loose=null,busyUntil=-1,activePass=false,skipped=0,shotResult='',goals=0,duelWins=0,duelLosses=0,recoveries=0,counterPasses=0,ball={x:10,y:40};const turnovers=[],possessionEvents=[],tackleEntries=tackles,duelEnabled=duel;const positionAt=(at,rival=false)=>positions?positions(at,rival,rival?rivals:players):(rival?rivals:players);const attribute=()=>50;`;
+ const prefix=`let owner=0,interceptor=null,loose=null,busyUntil=-1,activePass=false,skipped=0,shotResult='',goals=0,duelWins=0,duelLosses=0,recoveries=0,counterPasses=0,ball={x:10,y:40};const turnovers=[],possessionEvents=[],tackleEntries=tackles,duelEnabled=duel;const positionAt=(at,rival=false)=>positionProvider?positionProvider(at,rival,rival?rivals:players):(rival?rivals:players);const attribute=()=>50;`;
  const syncStart=source.indexOf(' if(interceptor!==null&&!activePass)ball=',end);
  const syncEnd=source.indexOf('\n',syncStart);
  assert.ok(syncStart>=0&&syncEnd>syncStart);
  const sync=source.slice(syncStart,syncEnd);
  const js=ts.transpileModule(prefix+body+'const positions=positionAt(t),rivalPositions=positionAt(t,true);'+sync+'\nreturn {owner,interceptor,loose,skipped,goals,recoveries,counterPasses,activePass,ball,duelWins,duelLosses};',{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
  const players=[{x:10,y:40},{x:40,y:40},{x:70,y:40}];
- return new Function('passes','players','rivals','t','defenseEnabled','tackles','duel','positions',js)(actions,players,opponents,t,defenseEnabled,tackles,duel,positions);
+ return new Function('passes','players','rivals','t','defenseEnabled','tackles','duel','positionProvider',js)(actions,players,opponents,t,defenseEnabled,tackles,duel,positions);
 }
 const action=(m,start,end)=>({m,start,end});
 test('completed pass chain transfers possession twice',()=>{

@@ -223,3 +223,28 @@ test('unreceived pass remains at its destination after playback ends',()=>{
  const actions=[action({kind:'Pass',player:0,x:55,y:10},0,1)];
  for(const t of [1,5,20])assert.deepEqual(possessionFixture(actions,{t}).ball,{x:55,y:10});
 });
+
+function loadModuleFunction(file,name){
+ const src=fs.readFileSync(new URL('../src/'+file,import.meta.url),'utf8');
+ const tree=ts.createSourceFile(file,src,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
+ const node=tree.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text===name);
+ assert.ok(node,'Missing '+name);
+ const js=ts.transpileModule(node.getText(tree).replace(/^export\s+/,''),{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
+ return new Function(js+'\nreturn '+name)();
+}
+const validateEvidence=loadModuleFunction('evidence.ts','isTacticalEvidence');
+const evidenceIdentity=loadModuleFunction('evidence.ts','evidenceKey');
+const evidenceFixture=()=>({version:1,module:'OpponentIQ',provider:'football-data.org',scope:'LaLiga score only',title:'Score profile',observation:'Two scored matches',coverage:{matched:2,eligible:2,analyzed:2},matches:[1,2].map(matchId=>({matchId,source:'https://api.football-data.org/v4/matches/'+matchId,eventIds:[]})),limitations:['No event data']});
+test('CoachIQ accepts score-only evidence without invented event IDs',()=>assert.equal(validateEvidence(evidenceFixture()),true));
+test('CoachIQ rejects duplicate match IDs',()=>{const e=evidenceFixture();e.matches.push(e.matches[0]);assert.equal(validateEvidence(e),false)});
+test('CoachIQ rejects inconsistent coverage',()=>{const e=evidenceFixture();e.coverage.matched=3;assert.equal(validateEvidence(e),false)});
+test('CoachIQ rejects untrusted source host',()=>{const e=evidenceFixture();e.matches[0].source='https://example.com/matches/1';assert.equal(validateEvidence(e),false)});
+test('CoachIQ evidence identity ignores match ordering',()=>{const e=evidenceFixture();assert.equal(evidenceIdentity(e),evidenceIdentity({...e,matches:[...e.matches].reverse()}))});
+const recurrence=loadModuleFunction('HistoricalMultiMatch.tsx','recurringEvidence');
+test('recurrence counts distinct eligible matches with nonblank IDs',()=>{const rows=[{match_id:1,ok:true,ids:['a']},{match_id:1,ok:true,ids:['a']},{match_id:2,ok:true,ids:[' ']},{match_id:3,ok:false,ids:['b']}];const p=recurrence(rows,m=>m.ok,m=>m.ids);assert.equal(p.analyzed,3);assert.equal(p.eligible.length,2);assert.equal(p.hits.length,1)});
+const zones=loadModuleFunction('HistoricalMultiMatch.tsx','shotZoneCounts');
+test('shot zones include pitch edges and exclude invalid locations',()=>{const p=zones([{x:0,y:0,goal:true},{x:120,y:80,goal:false},{x:121,y:0,goal:false}]);assert.equal(p.located,2);assert.equal(p.invalid,1);assert.equal(p.cells[0].goals,1);assert.equal(p.cells[8].shots,1)});
+const pressure=loadModuleFunction('HistoricalMultiMatch.tsx','pressureProfile');
+test('pressure coverage rejects located counts above total',()=>assert.equal(pressure({pressures:1},{cells:[{kind:'Pressure',x:0,y:0,count:2}]}),null));
+const passing=loadModuleFunction('HistoricalMultiMatch.tsx','passingProfile');
+test('passing profile excludes unmapped players and self links',()=>{const p=passing({nodes:[{id:1},{id:2}],links:[{from:1,to:2,count:3},{from:1,to:1,count:9},{from:1,to:3,count:9}]});assert.equal(p.total,3);assert.equal(p.ranked.length,1)});

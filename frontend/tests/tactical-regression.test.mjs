@@ -168,3 +168,26 @@ test('all 22 players can move concurrently and a fifth chained move is preserved
  assert.ok(r.timelines.every(track=>track[0].start===0));
  assert.equal(r.timelines[0].length,5);assert.equal(r.timelines[0][4].start,8);
 });
+
+test('tackle-induced turnover permits rival counter pass, not an own-team pass',()=>{
+ const opponents=[{x:12.8,y:40},{x:65,y:30}];
+ const tackles=[action({kind:'Tackle',player:0},0,2)];
+ const counter=action({...pass(0,1,3),rival:true},3,4);
+ const r=possessionFixture([control('Dribble'),action(pass(0,1,2),2,3),counter],{opponents,tackles});
+ assert.equal(r.owner,null);assert.equal(r.interceptor,1);
+ assert.equal(r.duelLosses,1);assert.equal(r.counterPasses,1);assert.equal(r.skipped,1);
+});
+test('loose ball recovery enables forward pass and subsequent shot',()=>{
+ const r=possessionFixture([
+  action({kind:'Pass',player:0,x:10,y:43},0,1),
+  action({kind:'Recover',player:0,x:10,y:40},1,2),
+  action(pass(0,1,3),2,3),
+  action({kind:'Shoot',player:1,x:119,y:40},3,4)
+ ]);
+ assert.equal(r.recoveries,1);assert.equal(r.goals,1);assert.equal(r.skipped,0);
+});
+test('rival counter pass animates from actual rival carrier to receiver',()=>{
+ const opponents=[{x:12,y:40},{x:60,y:30}];
+ const r=possessionFixture([control('Carry'),action({...pass(0,1,2,2),rival:true},2,4)],{opponents,t:3});
+ assert.equal(r.activePass,true);assert.deepEqual(r.ball,{x:36,y:35});
+});

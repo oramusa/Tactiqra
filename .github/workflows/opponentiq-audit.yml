@@ -1,7 +1,7 @@
 name: OpponentIQ audit
 on:
   push:
-    branches: [feat/tactiqra-dark-dashboard-v1]
+    branches: [feat/tactiqra-dark-dashboard-v1, feat/opponentiq-data-reliability-v1]
   workflow_dispatch:
 permissions:
   contents: read
@@ -19,6 +19,8 @@ jobs:
           python-version: '3.12'
       - run: pip install -r requirements.txt
       - run: python -m unittest discover -s tests -p test_historical_engine_audit.py -v
+      - run: python -m unittest discover -s tests -p test_event_reliability.py -v
+      - run: python -m unittest discover -s tests -p test_reliability_regression.py -v
   real-match:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest

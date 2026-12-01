@@ -41,35 +41,49 @@ async def teams():
     return {'competition': 'PD', 'teams': [{'id': t['id'], 'name': t['name'], 'shortName': t.get('shortName'), 'crest': t.get('crest')} for t in payload.get('teams', [])]}
 
 def normalize_matches(raw_matches, team_id: int, limit: int, venue: str):
-    # Do not trust the provider to return only matches involving the requested team.
-    # Duplicate match IDs can otherwise inflate the apparent history coverage.
-    eligible = []
-    seen_ids = set()
-    for m in sorted(raw_matches, key=lambda item: (item.get('utcDate') or '', item.get('id') or 0), reverse=True):
-        if not isinstance(m, dict) or m.get('competition', {}).get('code') != 'PD' or m.get('status') != 'FINISHED':
+    from datetime import datetime
+    def positive_id(value):
+        return type(value) is int and value > 0
+    def goal(value):
+        return value if type(value) is int and value >= 0 else None
+    candidates = []
+    for m in raw_matches if isinstance(raw_matches, list) else []:
+        if not isinstance(m, dict):
             continue
-        home = m.get('homeTeam') or {}
-        away = m.get('awayTeam') or {}
-        match_id = m.get('id')
-        if match_id is None or match_id in seen_ids or team_id not in (home.get('id'), away.get('id')):
+        competition, home, away = (m.get(k) for k in ('competition', 'homeTeam', 'awayTeam'))
+        if not all(isinstance(v, dict) for v in (competition, home, away)):
             continue
-        if venue == 'home' and home.get('id') != team_id:
+        if competition.get('code') != 'PD' or m.get('status') != 'FINISHED':
             continue
-        if venue == 'away' and away.get('id') != team_id:
+        if not all(positive_id(v) for v in (m.get('id'), home.get('id'), away.get('id'))) or home['id'] == away['id']:
             continue
-        if not home.get('id') or not away.get('id'):
+        if team_id not in (home['id'], away['id']) or (venue == 'home' and home['id'] != team_id) or (venue == 'away' and away['id'] != team_id):
             continue
-        seen_ids.add(match_id)
-        eligible.append(m)
-        if len(eligible) == limit:
+        if not all(isinstance(t.get('name'), str) and t['name'].strip() for t in (home, away)):
+            continue
+        date = m.get('utcDate')
+        try:
+            parsed = datetime.fromisoformat(date.replace('Z', '+00:00'))
+            if parsed.tzinfo is None:
+                continue
+        except (AttributeError, ValueError, TypeError):
+            continue
+        score = m.get('score')
+        full = score.get('fullTime') if isinstance(score, dict) else None
+        full = full if isinstance(full, dict) else {}
+        candidates.append((parsed, {'id': m['id'], 'utcDate': date,
+            'homeTeam': {'id': home['id'], 'name': home['name']},
+            'awayTeam': {'id': away['id'], 'name': away['name']},
+            'homeGoals': goal(full.get('home')), 'awayGoals': goal(full.get('away'))}))
+    seen, result = set(), []
+    for _, m in sorted(candidates, key=lambda item: (item[0], item[1]['id']), reverse=True):
+        if m['id'] in seen:
+            continue
+        seen.add(m['id'])
+        result.append(m)
+        if len(result) >= limit:
             break
-    return [{
-        'id': m['id'], 'utcDate': m.get('utcDate'),
-        'homeTeam': {'id': m['homeTeam']['id'], 'name': m['homeTeam']['name']},
-        'awayTeam': {'id': m['awayTeam']['id'], 'name': m['awayTeam']['name']},
-        'homeGoals': (m.get('score', {}).get('fullTime') or {}).get('home'),
-        'awayGoals': (m.get('score', {}).get('fullTime') or {}).get('away'),
-    } for m in eligible]
+    return result
 
 @app.get('/api/laliga/teams/{team_id}/recent-matches')
 async def recent_matches(team_id: int, limit: int = Query(20, ge=1, le=100), venue: str = 'all'):
@@ -90,8 +104,13 @@ async def recent_matches(team_id: int, limit: int = Query(20, ge=1, le=100), ven
         raise HTTPException(429 if exc.response.status_code == 429 else 502, 'Football data provider request failed') from exc
     except httpx.RequestError as exc:
         raise HTTPException(502, 'Football data provider unavailable') from exc
-    payload = response.json()
-    provider_matches = payload.get('matches', [])
+    try:
+        payload = response.json()
+    except ValueError as exc:
+        raise HTTPException(502, 'Invalid football data provider response') from exc
+    if not isinstance(payload, dict) or not isinstance(payload.get('matches'), list):
+        raise HTTPException(502, 'Invalid football data provider match list')
+    provider_matches = payload['matches']
     matches = normalize_matches(provider_matches, team_id, limit, venue)
     return {'teamId': team_id, 'competition': 'PD', 'requestedCount': limit,
             'selectedCount': len(matches), 'venue': venue, 'matches': matches,

@@ -52,3 +52,15 @@ class ProviderHTTPTests(unittest.TestCase):
         self.assertEqual(r.status_code,422)
     def test_invalid_venue(self):
         self.assertEqual(self.request(lambda r:self.fail('Unexpected upstream request'),'/api/laliga/teams/1/recent-matches?venue=invalid').status_code,422)
+
+    def test_team_catalog_invalid_json(self):
+        self.assertEqual(self.request(lambda r:httpx.Response(200,text='invalid'),'/api/laliga/teams').status_code,502)
+    def test_team_catalog_invalid_shape(self):
+        self.assertEqual(self.request(lambda r:httpx.Response(200,json={'teams':None}),'/api/laliga/teams').status_code,502)
+    def test_team_catalog_deduplicates_and_filters(self):
+        rows=[{'id':1,'name':'Team A'},{'id':1,'name':'Duplicate'},None,{'id':True,'name':'Invalid'},{'id':2,'name':' '}]
+        r=self.request(lambda r:httpx.Response(200,json={'teams':rows}),'/api/laliga/teams')
+        self.assertEqual(r.status_code,200)
+        self.assertEqual([t['id'] for t in r.json()['teams']],[1])
+    def test_team_catalog_all_invalid(self):
+        self.assertEqual(self.request(lambda r:httpx.Response(200,json={'teams':[{}]}),'/api/laliga/teams').status_code,502)

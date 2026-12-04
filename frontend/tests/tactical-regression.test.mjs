@@ -295,3 +295,22 @@ test('match request handles invalid JSON',async()=>{
 test('match request handles HTTP errors before parsing body',async()=>{
  await assert.rejects(requestFixture(async()=>new Response('invalid',{status:429}))('/test',new AbortController().signal,1000),/bekleyip/);
 });
+
+function reportFixture(){
+ const src=fs.readFileSync(new URL('../src/MatchWindowComparison.tsx',import.meta.url),'utf8');
+ const tree=ts.createSourceFile('MatchWindowComparison.tsx',src,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
+ const code=['scoreProfile','scoreSignals','buildWindowReport'].map(name=>{const n=tree.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text===name);assert.ok(n);return n.getText(tree)}).join('\n');
+ return new Function(ts.transpileModule(code,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText+'\nreturn buildWindowReport')();
+}
+test('export retains independent match counts and source links',()=>{
+ const d=windowFixture();d.warning='Score only';
+ const report=reportFixture()(d,{own:'Own',opponent:'Opponent'},{own:'home',opponent:'away'},{},'Completed');
+ assert.match(report,/13 \/ 1/);assert.match(report,/47 \/ 0/);
+ assert.match(report,/https:\/\/api\.football-data\.org\/v4\/matches\/10/);
+ assert.match(report,/taktik çıkarım yapılmadı/);
+});
+test('export distinguishes missing metrics from zero',()=>{
+ const d=windowFixture();d.trends={own:{scoredCount:0,wins:0,draws:0,losses:0,pointsPerMatch:null,goalsForPerMatch:null,goalsAgainstPerMatch:null,chronologicalMatches:[]}};
+ const report=reportFixture()(d,{own:'Own',opponent:'Opponent'},{own:'all',opponent:'all'},{},'Cancelled');
+ assert.match(report,/Puan \/ maç: Veri yok/);assert.match(report,/Cancelled/);
+});

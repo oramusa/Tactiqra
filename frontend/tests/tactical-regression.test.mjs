@@ -314,3 +314,30 @@ test('export distinguishes missing metrics from zero',()=>{
  const report=reportFixture()(d,{own:'Own',opponent:'Opponent'},{own:'all',opponent:'all'},{},'Cancelled');
  assert.match(report,/Puan \/ maç: Veri yok/);assert.match(report,/Cancelled/);
 });
+
+const summarizeTraining=loadModuleFunction('main.tsx','trainingSummary');
+const groupTraining=loadModuleFunction('main.tsx','trainingHistoryGroups');
+test('empty training plan has no completion percentage',()=>{
+ assert.deepEqual(summarizeTraining([]),{count:0,approved:0,completed:0,plannedMinutes:0,completedPlannedMinutes:0,completion:null});
+});
+test('training duration includes rest between repetitions only',()=>{
+ const d={minutes:8,reps:3,rest:2,approved:true,completed:true};
+ assert.equal(summarizeTraining([d]).plannedMinutes,28);
+ assert.equal(summarizeTraining([d]).completedPlannedMinutes,28);
+});
+test('unapproved completed flags do not count as completion',()=>{
+ const d={minutes:10,reps:1,rest:2};
+ const result=summarizeTraining([{...d,approved:true,completed:true},{...d,approved:false,completed:true}]);
+ assert.equal(result.completed,1);assert.equal(result.completion,50);assert.equal(result.completedPlannedMinutes,10);
+});
+test('training history groups Sunday and Monday into distinct weeks',()=>{
+ const rows=[{date:'2026-11-29',planned:30,actual:35},{date:'2026-11-30',planned:40,actual:45},{date:'2026-12-01',planned:20,actual:25}];
+ assert.deepEqual(groupTraining(rows,'','','week'),[{key:'2026-11-23',count:1,planned:30,actual:35},{key:'2026-11-30',count:2,planned:60,actual:70}]);
+});
+test('monthly training history filters inclusively without inventing empty periods',()=>{
+ const rows=[{date:'2026-10-01',planned:10,actual:15},{date:'2026-12-01',planned:20,actual:25},{date:'2026-12-02',planned:30,actual:35}];
+ assert.deepEqual(groupTraining(rows,'2026-10-01','2026-12-01','month'),[{key:'2026-10',count:1,planned:10,actual:15},{key:'2026-12',count:1,planned:20,actual:25}]);
+});
+test('training history rejects impossible calendar dates',()=>{
+ assert.deepEqual(groupTraining([{date:'2026-02-30',planned:10,actual:15}],'','','month'),[]);
+});

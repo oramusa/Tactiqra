@@ -262,3 +262,36 @@ test('match window rate limit provides wait guidance',()=>assert.match(windowErr
 test('match window provider errors provide retry guidance',()=>{for(const status of [502,503,504])assert.match(windowError(status),/tekrar dene/i)});
 test('match window invalid filters provide selection guidance',()=>assert.match(windowError(422),/filtrelerini/));
 test('match window unknown errors have safe fallback',()=>assert.equal(windowError(500),'Maç geçmişi yüklenemedi. Tekrar dene.'));
+
+function requestFixture(fetchMock){
+ const src=fs.readFileSync(new URL('../src/MatchWindowComparison.tsx',import.meta.url),'utf8');
+ const tree=ts.createSourceFile('MatchWindowComparison.tsx',src,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
+ const nodes=['windowHttpError','fetchWindowJson'].map(name=>{const n=tree.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text===name);assert.ok(n);return n.getText(tree)});
+ const js=ts.transpileModule(nodes.join('\n'),{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
+ return new Function('fetch',js+'\nreturn fetchWindowJson')(fetchMock);
+}
+const pendingFetch=(_url,{signal})=>new Promise((resolve,reject)=>{
+ const fail=()=>reject(new DOMException('Aborted','AbortError'));
+ if(signal.aborted)fail();else signal.addEventListener('abort',fail,{once:true});
+});
+test('match request returns valid JSON',async()=>{
+ const load=requestFixture(async()=>new Response(JSON.stringify({matches:[]})));
+ assert.deepEqual(await load('/test',new AbortController().signal,1000),{matches:[]});
+});
+test('match request timeout is reported explicitly',async()=>{
+ await assert.rejects(requestFixture(pendingFetch)('/test',new AbortController().signal,10),/zaman aşımına/);
+});
+test('match request cancels when parent aborts',async()=>{
+ const c=new AbortController(),p=requestFixture(pendingFetch)('/test',c.signal,1000);
+ c.abort();await assert.rejects(p,{name:'AbortError'});
+});
+test('match request respects an already aborted parent',async()=>{
+ const c=new AbortController();c.abort();
+ await assert.rejects(requestFixture(pendingFetch)('/test',c.signal,1000),{name:'AbortError'});
+});
+test('match request handles invalid JSON',async()=>{
+ await assert.rejects(requestFixture(async()=>new Response('invalid'))('/test',new AbortController().signal,1000),/geçersiz veri/);
+});
+test('match request handles HTTP errors before parsing body',async()=>{
+ await assert.rejects(requestFixture(async()=>new Response('invalid',{status:429}))('/test',new AbortController().signal,1000),/bekleyip/);
+});

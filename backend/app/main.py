@@ -37,8 +37,24 @@ async def teams():
         raise HTTPException(429 if status == 429 else 502, 'Football data provider request failed') from exc
     except httpx.RequestError as exc:
         raise HTTPException(502, 'Football data provider unavailable') from exc
-    payload = response.json()
-    return {'competition': 'PD', 'teams': [{'id': t['id'], 'name': t['name'], 'shortName': t.get('shortName'), 'crest': t.get('crest')} for t in payload.get('teams', [])]}
+    try:
+        payload = response.json()
+    except ValueError as exc:
+        raise HTTPException(502, 'Invalid football data provider response') from exc
+    if not isinstance(payload, dict) or not isinstance(payload.get('teams'), list):
+        raise HTTPException(502, 'Invalid football data provider team list')
+    rows, seen = [], set()
+    for t in payload['teams']:
+        if not isinstance(t, dict):
+            continue
+        tid, name = t.get('id'), t.get('name')
+        if type(tid) is not int or tid <= 0 or tid in seen or not isinstance(name, str) or not name.strip():
+            continue
+        seen.add(tid)
+        rows.append({'id': tid, 'name': name, 'shortName': t.get('shortName') if isinstance(t.get('shortName'), str) else None, 'crest': t.get('crest') if isinstance(t.get('crest'), str) else None})
+    if payload['teams'] and not rows:
+        raise HTTPException(502, 'No valid teams in provider response')
+    return {'competition': 'PD', 'teams': rows}
 
 def normalize_matches(raw_matches, team_id: int, limit: int, venue: str):
     from datetime import datetime

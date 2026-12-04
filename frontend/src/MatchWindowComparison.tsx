@@ -15,6 +15,23 @@ function compareIdentity(m:WindowData['matches'][number],row?:MappingRow){
 type Trend = {metricType:string;scoredCount:number;wins:number;draws:number;losses:number;goalsForPerMatch:number|null;goalsAgainstPerMatch:number|null;pointsPerMatch:number|null;warning:string|null;chronologicalMatches:Array<{matchId:number;date:string;goalsFor:number;goalsAgainst:number;result:string}>};
 type Comparison = {status:string;own:WindowData;opponent:WindowData;trends?:{own:Trend;opponent:Trend};warning:string};
 const MAX_MATCHES=100; // Matches backend's currently validated maximum.
+async function fetchWindowJson(url:string,signal:AbortSignal,timeoutMs=45000):Promise<unknown>{
+ const controller=new AbortController();
+ const cancel=()=>controller.abort();
+ if(signal.aborted)cancel();
+ else signal.addEventListener('abort',cancel,{once:true});
+ let timedOut=false;
+ const timer=setTimeout(()=>{timedOut=true;controller.abort();},timeoutMs);
+ try{
+  const response=await fetch(url,{signal:controller.signal});
+  if(!response.ok)throw new Error(windowHttpError(response.status));
+  return await response.json();
+ }catch(e){
+  if(timedOut)throw new Error('Veri isteği zaman aşımına uğradı. Tekrar dene.');
+  if(e instanceof SyntaxError)throw new Error('Sunucudan geçersiz veri geldi. Tekrar dene.');
+  throw e;
+ }finally{clearTimeout(timer);signal.removeEventListener('abort',cancel);}
+}
 function windowHttpError(status:number):string{
  if(status===429)return 'API kullanım sınırına ulaşıldı. Bir süre bekleyip tekrar dene.';
  if(status===503)return 'Veri servisi şu anda hazır değil. Daha sonra tekrar dene.';
@@ -65,20 +82,22 @@ export default function MatchWindowComparison({teams,opponent,onOpponentLimitApp
  const [ownVenue,setOwnVenue]=useState('all'),[opponentVenue,setOpponentVenue]=useState('all');
  const [result,setResult]=useState<Comparison|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(false);
  const generation=useRef(0);
+ const activeRequest=useRef<AbortController|null>(null);
+ useEffect(()=>()=>{generation.current++;activeRequest.current?.abort();},[]);
  const [profiles,setProfiles]=useState<Partial<Record<'own'|'opponent',TacticalProfile>>>({});
  const [mapping,setMapping]=useState<Record<string,{status:string;rows:MappingRow[]}>>({});
  const [eventAudit,setEventAudit]=useState<{own:string;opponent:string}|null>(null);
  const [tacticalAudit,setTacticalAudit]=useState<{own:string;opponent:string}|null>(null);
- useEffect(()=>{generation.current++;setLoading(false);setMapping({});setResult(null);setEventAudit(null);setTacticalAudit(null);setProfiles({});setError('')},[ownTeamId,opponent?.id,ownCount,opponentCount,ownVenue,opponentVenue]);
+ useEffect(()=>{generation.current++;activeRequest.current?.abort();setLoading(false);setMapping({});setResult(null);setEventAudit(null);setTacticalAudit(null);setProfiles({});setError('')},[ownTeamId,opponent?.id,ownCount,opponentCount,ownVenue,opponentVenue]);
  useEffect(()=>{if(ownTeamId===opponent?.id)setOwnTeamId(null)},[opponent?.id,ownTeamId]);
  async function apply(){if(!ownTeamId||!opponent){setError('Kendi takımını ve rakip takımı seç.');return;}
   const q=new URLSearchParams({own_team_id:String(ownTeamId),opponent_team_id:String(opponent.id),own_match_limit:String(ownCount),opponent_match_limit:String(opponentCount),own_venue:ownVenue,opponent_venue:opponentVenue});
-  const request=++generation.current;setLoading(true);setError('');setResult(null);setMapping({});setEventAudit(null);setTacticalAudit(null);setProfiles({});
-  try{const response=await fetch(`/api/v1/opponentiq/match-windows?${q}`);if(!response.ok)throw new Error(windowHttpError(response.status));const data=await response.json().catch(()=>{throw new Error('Sunucudan geçersiz veri geldi. Tekrar dene.');});if(request!==generation.current)return;if(!validWindowResponse(data,ownTeamId,opponent.id,ownCount,opponentCount))throw new Error('Maç verisi kimliği veya kapsamı uyuşmuyor.');setResult(data);onOpponentLimitApplied(opponentCount);
-   const tactical = async (teamId:number,ids:number[],side:'own'|'opponent') => {if(!ids.length)return 'Maç bulunamadı';try{const r=await fetch(`/api/v1/opponentiq/tactical-batch?${new URLSearchParams({team_id:String(teamId),match_ids:ids.join(',')})}`);if(!r.ok)return 'Taktik rapor kapsamı kontrol edilemedi';const a=await r.json();if(a.status==='not_configured')return 'Taktik rapor manifesti yapılandırılmadı';const profile=readTacticalProfile(a,ids.length);if(!profile)return 'Geçerli taktik metrik bulunamadı';if(request===generation.current)setProfiles(old=>({...old,[side]:profile}));const metrics=a.perAnalyzedMatch;return `${a.analyzedMatches} / ${a.requestedMatches} uygun maç için geçici taktik raporu · ${metrics?`Geçiş/maç: ${metrics.transitions}; şut/maç: ${metrics.shotsAfterTransition}; gol/maç: ${metrics.goalsAfterTransition}`:'Doğrulanmış rapor yok'} · Taktik doğruluk bağımsız onay bekliyor`; }catch{return 'Taktik rapor servisine ulaşılamadı';}};
-   const audit = async (w:WindowData,side:string) => {const ids=w.matches.map(m=>m.id);let rows:MappingRow[]=[];let status='unavailable';try{if(ids.length){const r=await fetch(`/api/v1/opponentiq/event-coverage?${new URLSearchParams({match_ids:ids.join(',')})}`);if(r.ok){const a=await r.json();status=a.status;rows=Array.isArray(a.matches)?a.matches:[]}}}catch{/* fail closed */}if(request===generation.current)setMapping(old=>({...old,[side]:{status,rows}}));const eligible=w.matches.filter(m=>compareIdentity(m,rows.find(r=>r.providerMatchId===m.id)).status==='Consistent metadata + file').map(m=>m.id);return {eligible,message:eligible.length+' / '+ids.length+' maç: metadata ve dosya tutarlı; bağımsız kimlik doğrulaması bekliyor ('+status+')'};};
+  activeRequest.current?.abort();const controller=new AbortController();activeRequest.current=controller;const request=++generation.current;setLoading(true);setError('');setResult(null);setMapping({});setEventAudit(null);setTacticalAudit(null);setProfiles({});
+  try{const data=await fetchWindowJson(`/api/v1/opponentiq/match-windows?${q}`,controller.signal);if(request!==generation.current)return;if(!validWindowResponse(data,ownTeamId,opponent.id,ownCount,opponentCount))throw new Error('Maç verisi kimliği veya kapsamı uyuşmuyor.');setResult(data);onOpponentLimitApplied(opponentCount);
+   const tactical = async (teamId:number,ids:number[],side:'own'|'opponent') => {if(!ids.length)return 'Maç bulunamadı';try{const r=await fetch(`/api/v1/opponentiq/tactical-batch?${new URLSearchParams({team_id:String(teamId),match_ids:ids.join(',')})}`,{signal:controller.signal});if(!r.ok)return 'Taktik rapor kapsamı kontrol edilemedi';const a=await r.json();if(a.status==='not_configured')return 'Taktik rapor manifesti yapılandırılmadı';const profile=readTacticalProfile(a,ids.length);if(!profile)return 'Geçerli taktik metrik bulunamadı';if(request===generation.current)setProfiles(old=>({...old,[side]:profile}));const metrics=a.perAnalyzedMatch;return `${a.analyzedMatches} / ${a.requestedMatches} uygun maç için geçici taktik raporu · ${metrics?`Geçiş/maç: ${metrics.transitions}; şut/maç: ${metrics.shotsAfterTransition}; gol/maç: ${metrics.goalsAfterTransition}`:'Doğrulanmış rapor yok'} · Taktik doğruluk bağımsız onay bekliyor`; }catch{return 'Taktik rapor servisine ulaşılamadı';}};
+   const audit = async (w:WindowData,side:string) => {const ids=w.matches.map(m=>m.id);let rows:MappingRow[]=[];let status='unavailable';try{if(ids.length){const r=await fetch(`/api/v1/opponentiq/event-coverage?${new URLSearchParams({match_ids:ids.join(',')})}`,{signal:controller.signal});if(r.ok){const a=await r.json();status=a.status;rows=Array.isArray(a.matches)?a.matches:[]}}}catch{/* fail closed */}if(request===generation.current)setMapping(old=>({...old,[side]:{status,rows}}));const eligible=w.matches.filter(m=>compareIdentity(m,rows.find(r=>r.providerMatchId===m.id)).status==='Consistent metadata + file').map(m=>m.id);return {eligible,message:eligible.length+' / '+ids.length+' maç: metadata ve dosya tutarlı; bağımsız kimlik doğrulaması bekliyor ('+status+')'};};
    const [a,b]=await Promise.all([audit(data.own,'own'),audit(data.opponent,'opponent')]);if(request!==generation.current)return;setEventAudit({own:a.message,opponent:b.message});
-   const [ownTactical,opponentTactical]=await Promise.all([a.eligible.length?tactical(ownTeamId,a.eligible,'own'):Promise.resolve('Taktik analiz engellendi: tutarlı maç eşleştirmesi yok'),b.eligible.length?tactical(opponent.id,b.eligible,'opponent'):Promise.resolve('Taktik analiz engellendi: tutarlı maç eşleştirmesi yok')]);if(request===generation.current)setTacticalAudit({own:ownTactical,opponent:opponentTactical})}catch(e){if(request===generation.current)setError(e instanceof TypeError?'Bağlantı kurulamadı. İnternet bağlantını kontrol edip tekrar dene.':e instanceof Error?e.message:'Beklenmeyen hata. Tekrar dene.')}finally{if(request===generation.current)setLoading(false)}
+   const [ownTactical,opponentTactical]=await Promise.all([a.eligible.length?tactical(ownTeamId,a.eligible,'own'):Promise.resolve('Taktik analiz engellendi: tutarlı maç eşleştirmesi yok'),b.eligible.length?tactical(opponent.id,b.eligible,'opponent'):Promise.resolve('Taktik analiz engellendi: tutarlı maç eşleştirmesi yok')]);if(request===generation.current)setTacticalAudit({own:ownTactical,opponent:opponentTactical})}catch(e){if(request===generation.current)setError(e instanceof TypeError?'Bağlantı kurulamadı. İnternet bağlantını kontrol edip tekrar dene.':e instanceof Error?e.message:'Beklenmeyen hata. Tekrar dene.')}finally{if(request===generation.current){activeRequest.current=null;setLoading(false)}}
  }
  const trendProfile=(t:Trend)=>{
   const recent=t.chronologicalMatches.slice(-5),previous=t.chronologicalMatches.slice(-10,-5);

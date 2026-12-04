@@ -256,3 +256,9 @@ test('match windows reject swapped team identity',()=>{const d=windowFixture();d
 test('match windows reject duplicate match records',()=>{const d=windowFixture();d.own.matches.push(d.own.matches[0]);d.own.selectedCount=2;assert.equal(validWindow(d,1,2,13,47),false)});
 test('match windows reject unrelated fixture',()=>{const d=windowFixture();d.own.matches[0].homeTeam.id=4;assert.equal(validWindow(d,1,2,13,47),false)});
 test('match windows reject stale requested count',()=>assert.equal(validWindow(windowFixture(),1,2,12,47),false));
+
+const windowError=loadModuleFunction('MatchWindowComparison.tsx','windowHttpError');
+test('match window rate limit provides wait guidance',()=>assert.match(windowError(429),/bekleyip/));
+test('match window provider errors provide retry guidance',()=>{for(const status of [502,503,504])assert.match(windowError(status),/tekrar dene/i)});
+test('match window invalid filters provide selection guidance',()=>assert.match(windowError(422),/filtrelerini/));
+test('match window unknown errors have safe fallback',()=>assert.equal(windowError(500),'Maç geçmişi yüklenemedi. Tekrar dene.'));
